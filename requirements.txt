@@ -1,0 +1,8 @@
+langchain
+langchain-aws
+langchain-openai
+langchain-chroma
+fastmcp
+python-dotenv
+httpx
+pydantic

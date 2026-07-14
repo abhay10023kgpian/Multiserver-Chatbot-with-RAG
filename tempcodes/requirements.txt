@@ -1,0 +1,9 @@
+langchain
+langchain-openai
+langchain-community
+langchain
+langchain-aws
+boto3
+python-dotenv
+langchain-core
+langchain_chroma

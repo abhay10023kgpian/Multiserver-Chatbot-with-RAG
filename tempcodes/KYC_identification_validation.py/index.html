@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>KYC Extractor</title>
+<style>
+  :root {
+    --bg:#f4f6fa; --card:#ffffff; --txt:#1f2937; --mut:#6b7280;
+    --acc:#2563eb; --ok:#16a34a; --bad:#dc2626; --border:#e5e7eb;
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+         background:var(--bg); color:var(--txt); }
+  header { padding:16px 24px; background:#fff; border-bottom:1px solid var(--border);
+           font-weight:600; font-size:18px; display:flex; align-items:center; gap:10px; }
+  header small { color:var(--mut); font-weight:400; font-size:13px; }
+  #api-status { margin-left:auto; font-size:12px; padding:3px 10px; border-radius:999px;
+                background:#e5e7eb; color:var(--mut); }
+  #api-status.ok { background:#dcfce7; color:var(--ok); }
+  #api-status.bad { background:#fee2e2; color:var(--bad); }
+  main { display:grid; grid-template-columns:1fr 1fr; gap:16px; padding:16px;
+         max-width:1400px; margin:0 auto; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:8px;
+          padding:18px; }
+  h3 { margin:0 0 14px; font-size:13px; color:var(--mut);
+       text-transform:uppercase; letter-spacing:.6px; }
+  label { display:block; font-size:13px; margin:8px 0 4px; color:var(--mut); }
+  input[type=text], select {
+    width:100%; padding:8px 10px; border:1px solid var(--border);
+    border-radius:6px; font:inherit; background:#fff; color:var(--txt);
+  }
+  input[type=file] { display:block; margin-top:4px; font:inherit; }
+  .drop {
+    border:2px dashed #cbd5e1; border-radius:8px; padding:24px;
+    text-align:center; color:var(--mut); cursor:pointer; margin-top:8px;
+    transition:.15s;
+  }
+  .drop.hover { border-color:var(--acc); background:#eff6ff; color:var(--acc); }
+  .preview { max-width:100%; max-height:320px; border-radius:6px;
+             border:1px solid var(--border); display:block; margin-top:12px; }
+  button {
+    margin-top:14px; padding:10px 22px; border:0; border-radius:6px;
+    background:var(--acc); color:#fff; font:inherit; font-weight:600;
+    cursor:pointer; transition:.15s;
+  }
+  button:hover { background:#1d4ed8; }
+  button:disabled { opacity:.6; cursor:wait; }
+  .spinner { display:inline-block; width:13px; height:13px; margin-left:8px;
+             border:2px solid #cbd5e1; border-top-color:var(--acc);
+             border-radius:50%; animation:spin .8s linear infinite;
+             vertical-align:middle; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  .row { display:flex; gap:12px; margin:6px 0; font-size:14px; }
+  .row b { color:var(--mut); font-weight:500; min-width:140px; }
+  .pill { display:inline-block; padding:3px 10px; border-radius:999px;
+          font-size:11px; font-weight:600; margin:2px 4px 2px 0; }
+  .pill.ok { background:#dcfce7; color:var(--ok); }
+  .pill.bad { background:#fee2e2; color:var(--bad); }
+  .pill.mut { background:#e5e7eb; color:var(--mut); }
+  pre { background:#0f172a; color:#e2e8f0; padding:12px; border-radius:6px;
+        font-size:12px; overflow:auto; max-height:55vh; margin-top:12px; }
+  .err { color:var(--bad); white-space:pre-wrap; }
+  hr { border:0; border-top:1px solid var(--border); margin:14px 0; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  KYC Document Extractor
+  <small>Aadhaar · PAN · Bank Mandate · Cancelled Cheque</small>
+  <span id="api-status">checking…</span>
+</header>
+
+<main>
+  <section class="card">
+    <h3>1. Configure</h3>
+
+    <label for="api">API endpoint</label>
+    <input type="text" id="api" value="http://127.0.0.1:8000" />
+
+    <label for="doctype">Document type (informational)</label>
+    <select id="doctype">
+      <option value="auto">Auto-detect</option>
+      <option value="aadhaar">Aadhaar</option>
+      <option value="pan">PAN</option>
+      <option value="bank_mandate">Bank Mandate</option>
+      <option value="cancelled_cheque">Cancelled Cheque</option>
+    </select>
+
+    <label for="expected">Expected name (optional — fuzzy match)</label>
+    <input type="text" id="expected" placeholder="e.g. RAHUL SHARMA" />
+
+    <h3 style="margin-top:22px;">2. Upload image</h3>
+    <div class="drop" id="drop">
+      <strong>Click or drop an image here</strong><br/>
+      <span style="font-size:12px;">PNG / JPG / WEBP</span>
+    </div>
+    <input type="file" id="file" accept="image/*" style="display:none" />
+    <img id="preview" class="preview" style="display:none" />
+    <div>
+      <button id="go">Extract</button>
+      <span id="status"></span>
+    </div>
+  </section>
+
+  <section class="card">
+    <h3>3. Result</h3>
+    <div id="summary" style="color:var(--mut);font-size:13px;">
+      Upload an image and click <b>Extract</b> to see results here.
+    </div>
+    <pre id="json" style="display:none;"></pre>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const apiBase = () => $('api').value.trim().replace(/\/+$/, '');
+
+async function checkApi() {
+  const el = $('api-status');
+  try {
+    const r = await fetch(apiBase() + '/health');
+    if (r.ok) { el.textContent = 'API online'; el.className = 'ok'; }
+    else      { el.textContent = 'API ' + r.status; el.className = 'bad'; }
+  } catch {
+    el.textContent = 'API offline'; el.className = 'bad';
+  }
+}
+$('api').addEventListener('change', checkApi);
+checkApi();
+
+const drop = $('drop'), fileInput = $('file');
+drop.addEventListener('click', () => fileInput.click());
+drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('hover'); });
+drop.addEventListener('dragleave', () => drop.classList.remove('hover'));
+drop.addEventListener('drop', e => {
+  e.preventDefault(); drop.classList.remove('hover');
+  if (e.dataTransfer.files[0]) { fileInput.files = e.dataTransfer.files; showPreview(); }
+});
+fileInput.addEventListener('change', showPreview);
+function showPreview() {
+  const f = fileInput.files[0]; if (!f) return;
+  const img = $('preview'); img.src = URL.createObjectURL(f); img.style.display = 'block';
+  drop.innerHTML = '<strong>' + f.name + '</strong><br/><span style="font-size:12px;">click to change</span>';
+}
+
+$('go').addEventListener('click', async () => {
+  const f = fileInput.files[0];
+  if (!f) { alert('Pick an image first'); return; }
+  const fd = new FormData();
+  fd.append('file', f);
+  const exp = $('expected').value.trim();
+  if (exp) fd.append('expected_name', exp);
+
+  $('go').disabled = true;
+  $('status').innerHTML = 'Extracting<span class="spinner"></span>';
+  $('summary').innerHTML = '';
+  $('json').style.display = 'none';
+  $('json').textContent = '';
+
+  try {
+    const r = await fetch(apiBase() + '/extract', { method: 'POST', body: fd });
+    const text = await r.text();
+    let data; try { data = JSON.parse(text); } catch { data = { detail: text }; }
+    if (!r.ok) {
+      $('summary').innerHTML = '<span class="err">' + (data.detail || text) + '</span>';
+    } else {
+      $('summary').innerHTML = renderSummary(data);
+      $('json').textContent = JSON.stringify(data, null, 2);
+      $('json').style.display = 'block';
+    }
+  } catch (err) {
+    $('summary').innerHTML = '<span class="err">' + err + '</span>';
+  } finally {
+    $('status').textContent = '';
+    $('go').disabled = false;
+  }
+});
+
+function pill(label, val) {
+  if (val === true)  return `<span class="pill ok">${label} ✓</span>`;
+  if (val === false) return `<span class="pill bad">${label} ✗</span>`;
+  return `<span class="pill mut">${label} —</span>`;
+}
+function renderSummary(d) {
+  const e = d.extracted_data || {}, v = d.validation || {};
+  const expected = $('doctype').value;
+  const docMatch = expected === 'auto' || expected === d.document_type;
+  const rows = [
+    ['Document type', `${d.document_type || 'unknown'} ${docMatch ? '' : '<span class="pill bad">mismatch</span>'}`],
+    ['Confidence', (d.confidence ?? 0).toFixed(2)],
+    ['Name', e.name ?? '—'],
+    ['DOB', e.dob ?? '—'],
+    ['Aadhaar', e.aadhaar_number ?? '—'],
+    ['PAN', e.pan_number ?? '—'],
+    ['Account #', e.account_number ?? '—'],
+    ['IFSC', e.ifsc ?? '—'],
+    ['Bank', e.bank_name ?? '—'],
+    ['Signature present', e.signature_present ? 'Yes' : 'No'],
+    ['Checkboxes', (e.checkboxes || []).join(', ') || '—'],
+    ['Layout regions detected', (d.layout?.regions || []).length],
+  ];
+  const rowHtml = rows.map(([k, v]) =>
+    `<div class="row"><b>${k}</b><span>${v}</span></div>`).join('');
+  const pills =
+    pill('Aadhaar', v.aadhaar_valid) +
+    pill('PAN', v.pan_valid) +
+    pill('IFSC', v.ifsc_valid) +
+    pill('Account', v.account_valid) +
+    (v.name_match_score != null
+      ? `<span class="pill mut">Name match ${v.name_match_score.toFixed(0)}%</span>` : '');
+  const errs = (v.errors || []).length
+    ? `<div class="row" style="color:var(--bad)"><b>Errors</b><span>${v.errors.join('; ')}</span></div>` : '';
+  return `<div style="margin-bottom:14px">${pills}</div>${rowHtml}${errs}<hr/>
+          <small style="color:var(--mut)">Full JSON response below ↓</small>`;
+}
+</script>
+</body>
+</html>
