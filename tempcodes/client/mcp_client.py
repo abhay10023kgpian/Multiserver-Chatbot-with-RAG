@@ -41,9 +41,9 @@ async def main():
     print(tools)
     async with httpx.AsyncClient(verify=False) as async_client:
         llm = AzureChatOpenAI(
-            azure_deployment="gpt-4o",
-            api_version="2024-12-01-preview",
-            azure_endpoint="https://pinelabs-ai-ml-uat-openai.cognitiveservices.azure.com/",
+            azure_deployment="os.getenv("azure_deployement")",
+            api_version="os.getenv("azure_version")",
+            azure_endpoint="os.getenv("azure_endpoint")",
             http_async_client=async_client
         )
 
